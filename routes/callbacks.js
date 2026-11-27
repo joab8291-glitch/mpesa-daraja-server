@@ -137,7 +137,6 @@ router.post("/confirmation", async (req, res) => {
     }
   }
 
-  const body = req.body;
   if (!body || Object.keys(body).length === 0) {
     return res.status(200).json({ ResultCode: 0, ResultDesc: "Accepted" });
   }
