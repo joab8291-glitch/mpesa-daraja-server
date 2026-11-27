@@ -107,6 +107,37 @@ router.post("/validation", (req, res) => {
 });
 
 router.post("/confirmation", async (req, res) => {
+  const body = req.body || {};
+  const accountRef = String(body.BillRefNumber || "").trim();
+  // Mauriskade rent and water use the shared shortcode. Route their account
+  // references before the legacy Webazi airtime/USSD transaction handler.
+  if (/^(RENT|WATER)-/i.test(accountRef)) {
+    const target = process.env.MAURISKADE_C2B_URL;
+    const secret = process.env.MAURISKADE_C2B_SECRET;
+    if (!target || !secret) {
+      console.error("Mauriskade C2B routing is not configured; refusing legacy fallback", accountRef);
+      return res.status(503).json({ ResultCode: 1, ResultDesc: "Mauriskade payment routing unavailable" });
+    }
+    try {
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mauriskade-C2B-Secret": secret },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        console.error("Mauriskade C2B delivery failed", response.status, detail.slice(0, 300));
+        return res.status(503).json({ ResultCode: 1, ResultDesc: "Mauriskade payment processing unavailable" });
+      }
+      console.log("Mauriskade C2B routed", { accountRef, receipt: String(body.TransID || "") });
+      return res.status(200).json({ ResultCode: 0, ResultDesc: "Accepted" });
+    } catch (error) {
+      console.error("Mauriskade C2B forwarding error", error.message);
+      return res.status(503).json({ ResultCode: 1, ResultDesc: "Mauriskade payment processing unavailable" });
+    }
+  }
+
   const body = req.body;
   if (!body || Object.keys(body).length === 0) {
     return res.status(200).json({ ResultCode: 0, ResultDesc: "Accepted" });
